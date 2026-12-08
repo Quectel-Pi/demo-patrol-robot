@@ -1,0 +1,6 @@
+{
+    "enabled": false,
+    "times": ["09:00", "14:00", "18:00"],
+    "interval_minutes": 0,
+    "round_s": 120
+}

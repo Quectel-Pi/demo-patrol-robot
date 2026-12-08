@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspection Console</title>
+<style>
+:root{--bg:#101418;--card:#1a2027;--line:#2a333d;--fg:#e8eaed;--dim:#9aa4ae;
+--ok:#39d98a;--warn:#ffb020;--err:#ff5c5c;--acc:#4da3ff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Segoe UI",
+"Microsoft YaHei",sans-serif;padding:16px}
+h1{font-size:20px;margin-bottom:12px;display:flex;align-items:center;gap:10px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--warn)}
+.dot.ok{background:var(--ok)}
+.layout{display:grid;grid-template-columns:minmax(340px,1.2fr) minmax(320px,1fr);
+gap:14px;max-width:1320px;margin:0 auto}
+@media(max-width:960px){.layout{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
+padding:14px;margin-bottom:14px}
+details.card>summary{font-size:15px;color:var(--acc);cursor:pointer;
+list-style:none;user-select:none}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::before{content:"▸ ";color:var(--dim)}
+details.card[open]>summary{margin-bottom:10px}
+details.card[open]>summary::before{content:"▾ "}
+.card h2{font-size:15px;margin-bottom:10px;color:var(--acc)}
+img.live{width:100%;border-radius:8px;background:#000;min-height:220px}
+button{background:#22303c;color:var(--fg);border:1px solid var(--line);
+padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px}
+button:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.warn{background:#6b4d0e;border-color:#8a6312;color:#ffe2a8}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:600}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px}
+.tag.L3{background:#5c1f1f;color:#ffb3b3}
+.tag.L1{background:#4d3a10;color:#ffd88a}
+.tag.person{background:#20303c;color:#9fd0ff}
+.tag.fire,.tag.danger,.tag.dwell{background:#5c1f1f;color:#ffb3b3}
+.tag.garbage,.tag.smoke{background:#4d3a10;color:#ffd88a}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv b{color:var(--dim);font-weight:500}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+label.chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--dim)}
+input[type=number]{background:#0d1117;border:1px solid var(--line);
+color:var(--fg);padding:5px 6px;border-radius:6px;width:90px}
+input[type=number].invalid{border-color:var(--err)!important;
+background:#2a1515!important;outline:none}
+.snap{max-height:44px;border-radius:4px;cursor:pointer}
+.muted{color:var(--dim)}
+.tl{max-height:320px;overflow-y:auto}
+#toast{position:fixed;right:18px;bottom:18px;background:#22303c;
+border:1px solid var(--acc);padding:10px 16px;border-radius:8px;display:none;z-index:9}
+canvas{position:absolute;display:none}
+.wrap{position:relative}
+</style>
+</head>
+<body>
+<h1><span class="dot" id="dot"></span> <span data-i18n="title">巡检控制台</span>
+ <select id="langSel" style="float:right">
+  <option value="zh">中文</option><option value="en">English</option>
+ </select>
+</h1>
+<div class="layout">
+ <div>
+  <div class="card">
+   <h2 data-i18n="live">实时监控画面</h2>
+   <div class="wrap">
+    <img class="live" id="live" src="/stream.mjpg" alt="live">
+    <canvas id="canvas"></canvas>
+   </div>
+   <div class="row">
+    <button id="btnZone" data-i18n="drawZone">框选布防区域</button>
+    <button class="primary" id="btnZoneSave" data-i18n="zoneSave" style="display:none">保存区域</button>
+    <button id="btnZoneClear" data-i18n="zoneClear" style="display:none">清除(全画面)</button>
+    <label class="chk"><input type="checkbox" id="detOn" checked>
+     <span data-i18n="detOn">检测启用</span></label>
+   </div>
+  </div>
+ </div>
+ <div>
+  <details class="card">
+   <summary data-i18n="ptTitle">巡检控制</summary>
+   <div class="row" style="margin-top:0">
+    <span id="patrolStatus" style="color:var(--dim)">--</span>
+    <button class="primary" id="btnPatrolStart" data-i18n="ptStart">开始</button>
+    <button class="danger" id="btnPatrolStop" data-i18n="ptStop">停止</button>
+    <label class="chk"><input type="checkbox" id="pSchedEnable">
+     <span data-i18n="ptSchedEnable">定时</span></label>
+    <span id="pTimes"></span>
+    <input type="time" id="pNewTime" style="width:104px">
+    <button id="pAddTime" data-i18n="ptAdd">＋</button>
+    <span class="muted" data-i18n="ptEvery">每</span>
+    <input type="number" id="pInterval" min="0" style="width:56px">
+    <span class="muted">min</span>
+    <span class="muted" data-i18n="ptRoundS">时长</span>
+    <input type="number" id="pRoundS" min="10" style="width:56px">
+    <span class="muted">s</span>
+    <button class="primary" id="pSaveSched" data-i18n="ptSaveSched">保存</button>
+   </div>
+  </details>
+  <details class="card">
+   <summary data-i18n="thTitle">检测参数</summary>
+   <div class="kv" style="grid-template-columns:auto 90px auto 90px">
+    <b><span data-i18n="thSuppress">告警冷却(s)</span></b><input type="number" id="tSuppress" step="1" min="1" max="600">
+    <b><span data-i18n="thCadence">检测周期(s)</span></b><input type="number" id="tCadence" step="0.1" min="0.1" max="5">
+    <b><span data-i18n="thPersonConf">人员置信度</span></b><input type="number" id="tPerson" step="0.01" min="0.05" max="0.95">
+    <b><span data-i18n="thFireConf">火焰置信度</span></b><input type="number" id="tFire" step="0.01" min="0.05" max="0.95">
+    <b><span data-i18n="thFireArea">火焰面积(%)</span></b><input type="number" id="tFireArea" step="0.05" min="0" max="20">
+    <b><span data-i18n="thSmokeConf">烟雾置信度</span></b><input type="number" id="tSmoke" step="0.01" min="0.05" max="0.95">
+    <b><span data-i18n="thObjConf">物体置信度</span></b><input type="number" id="tObj" step="0.01" min="0.05" max="0.9">
+    <b><span data-i18n="thGarbArea">垃圾面积(%)</span></b><input type="number" id="tGarbArea" step="0.05" min="0" max="10">
+   </div>
+   <div class="row">
+    <span class="muted" data-i18n="thHint">修改后 2 秒自动生效并写入配置(重启保留)</span>
+    <span id="thrErr" style="color:var(--err);display:none" data-i18n="thInvalid">参数超出范围，未保存</span>
+   </div>
+  </details>
+  <div class="card">
+   <h2 data-i18n="events">巡检事件</h2>
+   <div class="tl"><table id="events"><thead><tr>
+    <th data-i18n="tTime">时间</th><th data-i18n="tType">类型</th>
+    <th data-i18n="tDetail">详情</th><th data-i18n="tSnap">抓拍</th>
+   </tr></thead><tbody></tbody></table></div>
+  </div>
+ </div>
+</div>
+<div id="lightbox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.86);z-index:99;align-items:center;justify-content:center;cursor:zoom-out">
+ <img id="lightboxImg" style="max-width:96%;max-height:96%;border-radius:8px;box-shadow:0 0 40px #000">
+</div>
+<div id="toast"></div>
+<script>
+const I18N={
+ zh:{title:"巡检控制台",live:"实时监控画面",drawZone:"框选布防区域",
+  zoneSave:"保存区域",zoneClear:"清除(全画面)",detOn:"检测启用",status:"状态",
+  events:"巡检事件",tTime:"时间",tType:"类型",tDetail:"详情",tSnap:"抓拍",
+  camera:"摄像头",res:"分辨率",fps:"帧率",detStatus:"检测",
+  person:"人员检测",fire:"火焰/烟雾",objects:"物体检测",dwellSt:"逗留状态",
+  saved:"已保存",fullFrame:"已清除(全画面布防)",
+  thTitle:"检测参数",thSuppress:"告警冷却(s)",thCadence:"检测周期(s)",
+  thPersonConf:"人员置信度",thFireConf:"火焰置信度",thFireArea:"火焰面积(%)",
+  thSmokeConf:"烟雾置信度",thObjConf:"物体置信度",thGarbArea:"垃圾面积(%)",
+  thSave:"保存参数",thHint:"修改后 2 秒自动生效并写入配置(重启保留)",
+  thInvalid:"参数超出范围，未保存",
+  ptTitle:"巡检控制",ptStart:"开始",ptStop:"停止",
+  ptSchedEnable:"定时",ptAdd:"＋",ptEvery:"每",ptRoundS:"时长",ptSaveSched:"保存"},
+ en:{title:"Inspection Console",live:"Live view",drawZone:"Draw watch zone",
+  zoneSave:"Save zone",zoneClear:"Clear (full frame)",detOn:"Detection on",
+  status:"Status",events:"Inspection events",tTime:"Time",tType:"Type",
+  tDetail:"Detail",tSnap:"Snap",camera:"Camera",res:"Resolution",fps:"FPS",
+  detStatus:"Detection",person:"Person",fire:"Fire/smoke",objects:"Objects",
+  dwellSt:"Dwell",saved:"saved",fullFrame:"cleared (full frame)",
+  thTitle:"Detection thresholds",thSuppress:"Alarm cooldown(s)",
+  thCadence:"Detect period(s)",thPersonConf:"Person conf",
+  thFireConf:"Fire conf",thFireArea:"Fire area(%)",
+  thSmokeConf:"Smoke conf",thObjConf:"Object conf",thGarbArea:"Garbage area(%)",
+  thSave:"Save",thHint:"Auto-applies 2s after editing; persists across restarts",
+  thInvalid:"Value out of range, not saved",
+  ptTitle:"Patrol control",ptStart:"Start",ptStop:"Stop",
+  ptSchedEnable:"Schedule",ptAdd:"＋",ptEvery:"every",ptRoundS:"Round",ptSaveSched:"Save"}};
+let LANG="zh";
+const $=s=>document.querySelector(s);
+function applyI18n(){document.querySelectorAll("[data-i18n]").forEach(el=>{
+ const k=el.getAttribute("data-i18n");if(I18N[LANG][k])el.textContent=I18N[LANG][k]})}
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";
+ setTimeout(()=>t.style.display="none",2000)}
+async function api(path,opts){const r=await fetch(path,Object.assign({headers:{}},opts));
+ if(!r.ok)throw new Error((await r.json().catch(()=>({error:r.status}))).error||r.status);
+ return r.json()}
+async function refresh(){
+ try{const s=await api("/api/status");
+  const d=s.detection;
+  $("#dot").className="dot"+(d.enabled&&!d.load_error?" ok":"");
+  $("#detOn").checked=d.enabled;
+ }catch(e){$("#dot").className="dot"}}
+async function refreshEvents(){
+ try{const s=await api("/api/events?limit=60");
+  $("#events tbody").innerHTML=(s.events||[]).map(e=>{
+   let snap="";
+   if(e.snapshot)snap=`<img class="snap" src="/snap/${e.snapshot.split('/').pop()}" loading="lazy">`;
+   return `<tr><td>${e.ts}</td><td><span class="tag ${e.type} ${e.level||""}">${e.type}${e.level?" "+e.level:""}</span></td><td>${e.message}</td><td>${snap}</td></tr>`}).join("")
+ }catch(e){}}
+/* ---------- zone editor ---------- */
+let drawing=false, pts=[];
+function startZone(){
+ const img=$("#live"),cv=$("#canvas");
+ const r=img.getBoundingClientRect();
+ cv.width=r.width;cv.height=r.height;cv.style.display="block";
+ cv.style.left=img.offsetLeft+"px";cv.style.top=img.offsetTop+"px";
+ pts=[];drawing=true;
+ cv.onclick=e=>{const cr=cv.getBoundingClientRect();
+  const x=(e.clientX-cr.left)/cr.width, y=(e.clientY-cr.top)/cr.height;
+  pts.push([+x.toFixed(3),+y.toFixed(3)]);
+  const c=cv.getContext("2d");c.clearRect(0,0,cv.width,cv.height);
+  c.fillStyle="#00e0ff44";c.strokeStyle="#39d9e0";c.lineWidth=2;c.beginPath();
+  c.moveTo(pts[0][0]*cv.width,pts[0][1]*cv.height);
+  pts.slice(1).forEach(p=>c.lineTo(p[0]*cv.width,p[1]*cv.height));
+  c.closePath();c.fill();c.stroke();};
+ $("#btnZoneSave").style.display="";$("#btnZoneClear").style.display="";
+ $("#btnZone").style.display="none";
+}
+async function saveZone(){
+ if(pts.length<3){toast(LANG==="zh"?"至少3个点":"need >=3 points");return}
+ try{await api("/api/zone",{method:"POST",body:JSON.stringify({zone:pts})});
+  toast(I18N[LANG].saved)}catch(e){toast(String(e))}
+ endZoneEdit()}
+async function clearZone(){
+ try{await api("/api/zone",{method:"POST",body:JSON.stringify({zone:[]})});
+  toast(I18N[LANG].fullFrame)}catch(e){toast(String(e))}
+ endZoneEdit()}
+function endZoneEdit(){drawing=false;pts=[];$("#canvas").style.display="none";
+ $("#btnZoneSave").style.display="none";$("#btnZoneClear").style.display="none";
+ $("#btnZone").style.display=""}
+$("#btnZone").onclick=startZone;
+$("#btnZoneSave").onclick=saveZone;
+$("#btnZoneClear").onclick=clearZone;
+$("#detOn").onchange=async()=>{
+ try{await api("/api/detection",{method:"POST",body:JSON.stringify({enabled:$("#detOn").checked})})}
+ catch(e){toast(String(e))}};
+/* ---------- snapshot lightbox ---------- */
+document.addEventListener("click", e => {
+ const lb = $("#lightbox");
+ if (e.target.classList && e.target.classList.contains("snap")) {
+   $("#lightboxImg").src = e.target.src;
+   lb.style.display = "flex";
+   e.preventDefault();
+ } else if (e.target === lb) {
+   lb.style.display = "none";
+ }
+});
+/* ---------- thresholds: 2s 防抖自动保存 ---------- */
+let thrLoaded=null;                       // 最近一次加载/保存的值 (无变化不提交)
+async function saveThr(){
+ const cur={suppress_s:+$("#tSuppress").value, cadence_s:+$("#tCadence").value,
+  person_conf:+$("#tPerson").value, fire_conf:+$("#tFire").value,
+  fire_min_area_pct:+$("#tFireArea").value, smoke_conf:+$("#tSmoke").value,
+  objects_conf:+$("#tObj").value, garbage_min_area_pct:+$("#tGarbArea").value};
+ if(thrLoaded && Object.keys(cur).every(k=>cur[k]===thrLoaded[k])) return;   // 无变化
+ try{
+  const t=await api("/api/thresholds",{method:"POST",
+   headers:{"Content-Type":"application/json"},body:JSON.stringify(cur)});
+  thrLoaded=t; toast(I18N[LANG].saved);
+ }catch(e){toast(String(e))}}
+let thrTimer=null;
+const THR_RANGES={                       // 与服务端钳制范围一致
+ tSuppress:[1,600], tCadence:[0.1,5], tPerson:[0.05,0.95],
+ tFire:[0.05,0.95], tFireArea:[0,20], tSmoke:[0.05,0.95],
+ tObj:[0.05,0.9], tGarbArea:[0,10]};
+function validateThr(){
+ let ok=true;
+ for(const [id,[lo,hi]] of Object.entries(THR_RANGES)){
+  const el=$("#"+id), v=parseFloat(el.value);
+  const bad=isNaN(v)||v<lo||v>hi;
+  el.classList.toggle("invalid",bad);
+  el.title=bad?("有效范围 "+lo+" ~ "+hi):("");
+  if(bad) ok=false;
+ }
+ $("#thrErr").style.display=ok?"none":"inline";
+ return ok;
+}
+document.addEventListener("input", e => {
+ if(e.target.id && /^t[A-Z]/.test(e.target.id)){
+  clearTimeout(thrTimer);
+  if(!validateThr()) return;               // 超范围: 标红+不保存
+  thrTimer=setTimeout(saveThr, 2000);      // 合法: 停止输入 2s 后自动生效
+ }
+});
+async function loadThr(){                  // 从服务端加载当前阈值
+ try{const t=await api("/api/thresholds");
+  $("#tSuppress").value=t.suppress_s; $("#tCadence").value=t.cadence_s;
+  $("#tPerson").value=t.person_conf; $("#tFire").value=t.fire_conf;
+  $("#tFireArea").value=t.fire_min_area_pct; $("#tSmoke").value=t.smoke_conf;
+  $("#tObj").value=t.objects_conf; $("#tGarbArea").value=t.garbage_min_area_pct;
+  thrLoaded=t;                            // 基准: 相同值不提交
+ }catch(e){}}
+loadThr();
+/* ---------- patrol control (代理到 8092 scheduler) ---------- */
+function renderPTimes(list){
+ $("#pTimes").innerHTML=(list||[]).map(t=>
+  `<span class="tag" data-t="${t}">${t} ✕</span>`).join(" ");
+ document.querySelectorAll("#pTimes .tag").forEach(el=>
+  el.onclick=()=>{
+   const l=[...document.querySelectorAll("#pTimes .tag")].map(e=>e.dataset.t)
+    .filter(x=>x!==el.dataset.t);
+   renderPTimes(l);
+  });
+}
+async function loadPatrolSched(){
+ try{const s=await api("/api/patrol");
+  $("#pSchedEnable").checked=!!(s.schedule&&s.schedule.enabled);
+  $("#pInterval").value=(s.schedule&&s.schedule.interval_minutes)||0;
+  $("#pRoundS").value=(s.schedule&&s.schedule.round_s)||120;
+  renderPTimes((s.schedule&&s.schedule.times)||[]);
+ }catch(e){}}
+async function refreshPatrol(){
+ try{const s=await api("/api/patrol");
+  const p=s.patrol||{state:"idle"}, lf=s.linefollow||{reachable:false};
+  $("#btnPatrolStart").disabled=(p.state==="patrolling"||!lf.reachable);
+  $("#btnPatrolStop").disabled=(p.state!=="patrolling");
+  const st=p.state==="patrolling"
+   ?(LANG==="zh"?("巡检中 "+(p.elapsed_s||0)+"s"):("patrolling "+(p.elapsed_s||0)+"s"))
+   :(LANG==="zh"?"空闲":"idle");
+  $("#patrolStatus").textContent=lf.reachable?st:(LANG==="zh"?"底盘离线":"offline");
+ }catch(e){$("#patrolStatus").textContent=LANG==="zh"?"调度器离线":"no scheduler"}}
+$("#pAddTime").onclick=()=>{
+ const t=$("#pNewTime").value;if(!t)return;
+ const list=[...document.querySelectorAll("#pTimes .tag")].map(e=>e.dataset.t);
+ if(list.includes(t))return;
+ renderPTimes(list.concat([t]).sort());
+};
+$("#pSaveSched").onclick=async()=>{
+ const times=[...document.querySelectorAll("#pTimes .tag")].map(e=>e.dataset.t);
+ try{await api("/api/patrol/schedule",{method:"POST",body:JSON.stringify({
+  enabled:$("#pSchedEnable").checked,times,
+  interval_minutes:+$("#pInterval").value||0,
+  round_s:+$("#pRoundS").value||120})});
+  toast(I18N[LANG].saved);loadPatrolSched();
+ }catch(e){toast(String(e))}
+};
+$("#btnPatrolStart").onclick=async()=>{
+ try{const r=await api("/api/patrol/start",{method:"POST"});
+  if(r.ok===false)toast(r.error||"failed");
+ }catch(e){toast(String(e))}
+ refreshPatrol();
+};
+$("#btnPatrolStop").onclick=async()=>{
+ try{await api("/api/patrol/stop",{method:"POST"})}catch(e){toast(String(e))}
+ refreshPatrol();
+};
+loadPatrolSched();refreshPatrol();setInterval(refreshPatrol,2000);
+$("#langSel").onchange=()=>{LANG=$("#langSel").value;applyI18n();refresh()};
+applyI18n();refresh();refreshEvents();
+setInterval(refresh,2000);setInterval(refreshEvents,5000);
+</script>
+</body>
+</html>

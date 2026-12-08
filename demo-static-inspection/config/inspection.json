@@ -1,0 +1,70 @@
+{
+    "camera": {
+        "device": "/dev/video-camera0",
+        "width": 640,
+        "height": 480,
+        "fps": 30,
+        "flip_horizontal": true
+    },
+    "web": {
+        "host": "0.0.0.0",
+        "port": 8091,
+        "language": "zh"
+    },
+    "records": {
+        "dir": "records",
+        "keep_snapshots": 300
+    },
+    "display": {
+        "overlay": true
+    },
+    "detection": {
+        "enabled": true,
+        "suppress_s": 10.0,
+        "cadence_s": 0.5,
+        "person": {
+            "model": "models/yolo_pose.rknn",
+            "input_size": [640, 640],
+            "conf_threshold": 0.35,
+            "nms_threshold": 0.45,
+            "npu_core": 1
+        },
+        "dwell": {
+            "zone": [],
+            "absent_after_s": 2.0
+        },
+        "fire": {
+            "model": "models/dfire_yolov5s.rknn",
+            "names": ["smoke", "fire"],
+            "layout": "v5",
+            "input_size": [640, 640],
+            "conf_threshold": 0.50,
+            "nms_threshold": 0.45,
+            "npu_core": 2,
+            "fire_conf": 0.65,
+            "fire_min_area": 0.008,
+            "smoke_conf": 0.55,
+            "smoke_min_area": 0.01
+        },
+        "objects": {
+            "model": "models/yolov5s-640-640.rknn",
+            "names_file": "models/coco_80_labels_list.txt",
+            "layout": "v5raw",
+            "input_size": [640, 640],
+            "conf_threshold": 0.25,
+            "nms_threshold": 0.45,
+            "npu_core": 0
+        },
+        "garbage_model": {
+            "model": "",
+            "names": ["garbage"],
+            "layout": "v8",
+            "conf_threshold": 0.45
+        },
+        "garbage": {
+            "classes": ["bottle", "cup", "wine glass", "bowl", "backpack", "handbag", "suitcase"],
+            "danger_classes": ["knife", "scissors"],
+            "min_area": 0.0015
+        }
+    }
+}

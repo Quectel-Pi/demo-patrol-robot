@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>定时巡检</title>
+<style>
+:root{--bg:#101418;--card:#1a2027;--line:#2a333d;--fg:#e8eaed;--dim:#9aa4ae;
+--ok:#39d98a;--warn:#ffb020;--err:#ff5c5c;--acc:#4da3ff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,
+"Segoe UI","Microsoft YaHei",sans-serif;padding:16px}
+h1{font-size:20px;margin-bottom:12px;display:flex;align-items:center;gap:10px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--warn)}
+.dot.ok{background:var(--ok)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
+padding:14px;margin-bottom:14px;max-width:760px;margin-left:auto;margin-right:auto}
+.card h2{font-size:15px;margin-bottom:10px;color:var(--acc)}
+button{background:#22303c;color:var(--fg);border:1px solid var(--line);
+padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px}
+button:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.danger{background:#8c2f2f;border-color:#a33;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+input[type=time],input[type=number]{background:#0d1117;border:1px solid var(--line);
+color:var(--fg);padding:6px 8px;border-radius:6px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv b{color:var(--dim);font-weight:500}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;
+background:#20303c;color:#9fd0ff;cursor:pointer}
+#toast{position:fixed;right:18px;bottom:18px;background:#22303c;
+border:1px solid var(--acc);padding:10px 16px;border-radius:8px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<h1><span class="dot" id="dot"></span> 定时巡检</h1>
+<div class="card">
+ <h2>巡检状态</h2>
+ <div class="kv" id="status"></div>
+ <div class="row">
+  <button class="primary" id="btnStart">开始巡检</button>
+  <button class="danger" id="btnStop">停止</button>
+ </div>
+</div>
+<div class="card">
+ <h2>定时排程</h2>
+ <div class="row" style="margin-top:0">
+  <label style="display:flex;gap:6px;align-items:center;color:var(--dim)">
+   <input type="checkbox" id="schEnable"> 启用定时</label>
+ </div>
+ <div class="row">
+  <span style="color:var(--dim)">每日时刻</span>
+  <span id="timesList"></span>
+  <input type="time" id="newTime">
+  <button id="addTime">添加</button>
+ </div>
+ <div class="row">
+  <span style="color:var(--dim)">或间隔</span>
+  <input type="number" id="intervalMin" min="0" style="width:70px"> <span style="color:var(--dim)">分钟</span>
+  <span style="color:var(--dim)">巡检时长</span>
+  <input type="number" id="roundS" min="10" style="width:70px"> <span style="color:var(--dim)">秒</span>
+  <button class="primary" id="saveSched">保存</button>
+ </div>
+</div>
+<div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";
+ setTimeout(()=>t.style.display="none",2000)}
+async function api(path,opts){const r=await fetch(path,Object.assign({headers:{}},opts));
+ if(!r.ok)throw new Error((await r.json().catch(()=>({error:r.status}))).error||r.status);
+ return r.json()}
+function renderTimes(list){
+ $("#timesList").innerHTML=(list||[]).map(t=>
+  `<span class="tag" data-t="${t}">${t} ✕</span>`).join(" ");
+ document.querySelectorAll("#timesList .tag").forEach(el=>
+  el.onclick=()=>removeTime(el.dataset.t));
+}
+function removeTime(t){
+ const list=[...document.querySelectorAll("#timesList .tag")].map(e=>e.dataset.t)
+  .filter(x=>x!==t);
+ renderTimes(list);
+}
+async function refresh(){
+ try{const s=await api("/api/status");
+  const p=s.patrol, lf=s.linefollow;
+  $("#dot").className="dot"+(lf.reachable?" ok":"");
+  $("#btnStart").disabled=(p.state==="patrolling"||!lf.reachable);
+  $("#btnStop").disabled=(p.state!=="patrolling");
+  const rows=[["循迹服务",lf.reachable?("preview · "+(lf.armed?"armed":lf.state)):"不可达"],
+   ["巡检状态",p.state==="patrolling"?("巡检中 "+(p.elapsed_s||0)+"s"):"空闲"],
+   ["排程",s.schedule.enabled?((s.schedule.times||[]).join(" / ")+
+     (s.schedule.interval_minutes?(" 或每"+s.schedule.interval_minutes+"分钟"):"")):"未启用"]];
+  $("#status").innerHTML=rows.map(r=>"<b>"+r[0]+"</b><span>"+r[1]+"</span>").join("");
+ }catch(e){$("#dot").className="dot"}
+}
+async function loadSched(){
+ try{const c=await api("/api/schedule");
+  $("#schEnable").checked=c.enabled;
+  $("#intervalMin").value=c.interval_minutes||0;
+  $("#roundS").value=c.round_s||120;
+  renderTimes(c.times);
+ }catch(e){}
+}
+$("#addTime").onclick=()=>{
+ const t=$("#newTime").value;if(!t)return;
+ const list=[...document.querySelectorAll("#timesList .tag")].map(e=>e.dataset.t);
+ if(list.includes(t))return;
+ renderTimes(list.concat([t]).sort());
+};
+$("#saveSched").onclick=async()=>{
+ const times=[...document.querySelectorAll("#timesList .tag")].map(e=>e.dataset.t);
+ try{await api("/api/schedule",{method:"POST",body:JSON.stringify({
+  enabled:$("#schEnable").checked,times,
+  interval_minutes:+$("#intervalMin").value||0,
+  round_s:+$("#roundS").value||120})});
+  toast("已保存");
+ }catch(e){toast(String(e))}
+};
+$("#btnStart").onclick=async()=>{
+ try{const r=await api("/api/patrol/start",{method:"POST"});
+  if(!r.ok)toast(r.error);
+ }catch(e){toast(String(e))}
+ refresh();
+};
+$("#btnStop").onclick=async()=>{
+ try{await api("/api/patrol/stop",{method:"POST"})}catch(e){toast(String(e))}
+ refresh();
+};
+refresh();loadSched();
+setInterval(refresh,2000);
+</script>
+</body>
+</html>
